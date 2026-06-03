@@ -21,7 +21,10 @@
     <property name="iconColour" display-name-key="Icon Colour" description-key="Colour for the navigation icon" of-type="SingleLine.Text" usage="bound" required="false" />
 
     <data-set name="items" display-name-key="Items">
-      <property-set name="ImageURL" display-name-key="Image URL" of-type="SingleLine.Text" usage="bound" required="true" />
+      <!-- Map to a Text URL column, a SharePoint Thumbnail column, or any Image column.
+           PCF property-sets don't support of-type="Image", so Text is used; the control
+           resolves ImageObject returns (thumbnailUrl / fileContent) at runtime. -->
+      <property-set name="ImageURL" display-name-key="Image URL or Thumbnail" of-type="SingleLine.Text" usage="bound" required="true" />
       <property-set name="ImageName" display-name-key="Image Name" of-type="SingleLine.Text" usage="bound" required="false" />
       
     </data-set> 

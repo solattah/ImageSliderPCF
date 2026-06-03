@@ -3,6 +3,32 @@ import * as React from 'react';
 import { ImageSlider } from './components/imageslider';
 import { ImageSliderItem, ImageSliderProps } from './utils/interfaces';
 
+// Resolves a plain-text URL, a SharePoint Thumbnail, or a PCF ImageObject to a usable src string.
+function resolveImageUrl(
+    record: ComponentFramework.PropertyHelper.DataSetApi.EntityRecord,
+    columnName: string,
+): string {
+    const raw = record.getValue(columnName);
+
+    if (typeof raw === 'string' && raw.length > 0) {
+        return raw;
+    }
+
+    if (raw !== null && typeof raw === 'object') {
+        // PCF ImageObject (returned for Image / Thumbnail columns)
+        const img = raw as { thumbnailUrl?: string; fileContent?: string; mimeType?: string };
+        if (img.thumbnailUrl) {
+            return img.thumbnailUrl;
+        }
+        if (img.fileContent) {
+            return `data:${img.mimeType ?? 'image/jpeg'};base64,${img.fileContent}`;
+        }
+    }
+
+    // Fallback: getFormattedValue sometimes returns the URL string for image columns
+    return record.getFormattedValue(columnName) ?? '';
+}
+
 export class ImageSliderPCF implements ComponentFramework.ReactControl<IInputs, IOutputs> {
     private theComponent: ComponentFramework.ReactControl<IInputs, IOutputs>;
     private notifyOutputChanged: () => void;
@@ -41,7 +67,7 @@ export class ImageSliderPCF implements ComponentFramework.ReactControl<IInputs, 
                 const record = dataset.records[id];
                 return {
                     id: record.getRecordId(),
-                    imageUrl: record.getValue('ImageURL') as string,
+                    imageUrl: resolveImageUrl(record, 'ImageURL'),
                     name: record.getValue('ImageName') as string,
                 } as ImageSliderItem;
             });
