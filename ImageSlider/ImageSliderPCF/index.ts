@@ -1,62 +1,157 @@
 import { IInputs, IOutputs } from './generated/ManifestTypes';
 import * as React from 'react';
 import { ImageSlider } from './components/imageslider';
-import { ImageSliderItem, ImageSliderProps } from './utils/interfaces';
+import { SliderRecord, ImageSliderProps } from './utils/interfaces';
 
-// Resolves a plain-text URL, a SharePoint Thumbnail, or a PCF ImageObject to a usable src string.
-function resolveImageUrl(
-    record: ComponentFramework.PropertyHelper.DataSetApi.EntityRecord,
-    columnName: string,
+// ─────────────────────────────────────────────────────────────────────────────
+// URL extraction helpers
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Attempts to pull a usable URL string out of whatever getValue() returns.
+ *
+ * Power Apps / PCF can return any of the following for image-adjacent columns:
+ *   • string          – plain-text URL field or a coerced thumbnail URL
+ *   • ImageObject     – { fileContent, mimeType, thumbnailUrl? }
+ *   • any other object – inspected for common URL-shaped keys
+ *   • null / undefined – column not mapped or folder record
+ */
+function extractUrlFromValue(
+    raw: ReturnType<ComponentFramework.PropertyHelper.DataSetApi.EntityRecord['getValue']>,
 ): string {
-    const raw = record.getValue(columnName);
+    if (!raw) return '';
 
-    // Log once so devtools shows exactly what SharePoint returns — remove after confirming the shape
-    console.log(`[ImageSliderPCF] getValue('${columnName}'):`, raw, '| typeof:', typeof raw);
-
-    if (typeof raw === 'string' && raw.length > 0) {
-        return raw;
+    // 1. Plain string — the happy path and legacy support
+    if (typeof raw === 'string') {
+        return raw.trim();
     }
 
-    if (raw !== null && typeof raw === 'object') {
-        // PCF ImageObject (returned for Image / Thumbnail columns)
-        const img = raw as { thumbnailUrl?: string; fileContent?: string; mimeType?: string };
-        if (img.thumbnailUrl) {
-            return img.thumbnailUrl;
+    // 2. PCF ImageObject / FileObject — { thumbnailUrl?, fileContent, mimeType }
+    if (typeof raw === 'object') {
+        const obj = raw as unknown as Record<string, unknown>;
+
+        // thumbnailUrl is set when Power Apps provides a preview URL
+        if (typeof obj['thumbnailUrl'] === 'string' && obj['thumbnailUrl']) {
+            return obj['thumbnailUrl'] as string;
         }
-        if (img.fileContent) {
-            return `data:${img.mimeType ?? 'image/jpeg'};base64,${img.fileContent}`;
+
+        // Some environments expose the thumbnail URL under these keys
+        for (const key of ['Large', 'Medium', 'Small', 'large', 'medium', 'small', 'url', 'Url', 'URL']) {
+            if (typeof obj[key] === 'string' && obj[key]) {
+                return obj[key] as string;
+            }
+        }
+
+        // Last resort for ImageObject: base64-encode the file content
+        if (typeof obj['fileContent'] === 'string' && obj['fileContent']) {
+            const mime = (obj['mimeType'] as string) || 'image/jpeg';
+            return `data:${mime};base64,${obj['fileContent']}`;
         }
     }
 
-    // Fallback: getFormattedValue sometimes returns the URL string for image columns
-    const formatted = record.getFormattedValue(columnName);
-    console.log(`[ImageSliderPCF] getFormattedValue('${columnName}'):`, formatted);
-    return formatted ?? '';
+    return '';
 }
 
+/**
+ * Reads a property-set column from a record and returns a URL string or ''.
+ * Tries getValue() first; falls back to getFormattedValue() which sometimes
+ * returns the URL string even when getValue() returns an object.
+ */
+function readUrlColumn(record: ComponentFramework.PropertyHelper.DataSetApi.EntityRecord, columnName: string): string {
+    const raw = record.getValue(columnName);
+    const url = extractUrlFromValue(raw);
+    if (url) return url;
+
+    // getFormattedValue fallback
+    const formatted = record.getFormattedValue(columnName);
+    return formatted ? formatted.trim() : '';
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Record resolution with full diagnostics
+// ─────────────────────────────────────────────────────────────────────────────
+
+function resolveRecord(record: ComponentFramework.PropertyHelper.DataSetApi.EntityRecord): SliderRecord {
+    const id = record.getRecordId();
+
+    // ── Raw values for every mapped column ──────────────────────────────────
+    const rawLarge = record.getValue('ThumbnailLarge');
+    const rawMedium = record.getValue('ThumbnailMedium');
+    const rawSmall = record.getValue('ThumbnailSmall');
+    const rawLegacy = record.getValue('ImageURL');
+    const rawName = record.getValue('ImageName');
+
+    // ── Formatted values (fallback layer) ───────────────────────────────────
+    const fmtLarge = record.getFormattedValue('ThumbnailLarge');
+    const fmtMedium = record.getFormattedValue('ThumbnailMedium');
+    const fmtSmall = record.getFormattedValue('ThumbnailSmall');
+    const fmtLegacy = record.getFormattedValue('ImageURL');
+
+    // ── Extensive diagnostics — visible in browser DevTools console ──────────
+    console.group(`[ImageSliderPCF] Record: ${id}`);
+
+    console.group('ThumbnailLarge');
+    console.log('getValue:', rawLarge);
+    console.log('typeof:', typeof rawLarge);
+    if (rawLarge && typeof rawLarge === 'object') console.log('keys:', Object.keys(rawLarge as object));
+    console.log('getFormattedValue:', fmtLarge);
+    console.groupEnd();
+
+    console.group('ThumbnailMedium');
+    console.log('getValue:', rawMedium);
+    console.log('typeof:', typeof rawMedium);
+    if (rawMedium && typeof rawMedium === 'object') console.log('keys:', Object.keys(rawMedium as object));
+    console.log('getFormattedValue:', fmtMedium);
+    console.groupEnd();
+
+    console.group('ThumbnailSmall');
+    console.log('getValue:', rawSmall);
+    console.log('typeof:', typeof rawSmall);
+    if (rawSmall && typeof rawSmall === 'object') console.log('keys:', Object.keys(rawSmall as object));
+    console.log('getFormattedValue:', fmtSmall);
+    console.groupEnd();
+
+    console.group('ImageURL (legacy)');
+    console.log('getValue:', rawLegacy);
+    console.log('typeof:', typeof rawLegacy);
+    console.log('getFormattedValue:', fmtLegacy);
+    console.groupEnd();
+
+    // ── URL resolution: Large → Medium → Small → legacy ─────────────────────
+    const urlLarge = extractUrlFromValue(rawLarge) || (fmtLarge ? fmtLarge.trim() : '');
+    const urlMedium = extractUrlFromValue(rawMedium) || (fmtMedium ? fmtMedium.trim() : '');
+    const urlSmall = extractUrlFromValue(rawSmall) || (fmtSmall ? fmtSmall.trim() : '');
+    const urlLegacy = extractUrlFromValue(rawLegacy) || (fmtLegacy ? fmtLegacy.trim() : '');
+
+    const resolvedUrl = urlLarge || urlMedium || urlSmall || urlLegacy;
+
+    const name = (typeof rawName === 'string' ? rawName : record.getFormattedValue('ImageName')) || String(id);
+
+    const isFolder = !resolvedUrl;
+
+    console.log('Resolved URL:', resolvedUrl || '(none — record will be skipped)');
+    console.log('isFolder:', isFolder);
+    console.groupEnd();
+
+    return { id, imageUrl: resolvedUrl, name, isFolder };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PCF control class
+// ─────────────────────────────────────────────────────────────────────────────
+
 export class ImageSliderPCF implements ComponentFramework.ReactControl<IInputs, IOutputs> {
-    private theComponent: ComponentFramework.ReactControl<IInputs, IOutputs>;
     private notifyOutputChanged: () => void;
     private context: ComponentFramework.Context<IInputs>;
-    private items: ImageSliderItem[] = [];
-    iconColour: string;
+    private items: SliderRecord[] = [];
+    private iconColour: string = 'rgb(25,255,255)';
 
-    /**
-     * Empty constructor.
-     */
     constructor() {}
 
-    /**
-     * Used to initialize the control instance. Controls can kick off remote server calls and other initialization actions here.
-     * Data-set values are not initialized here, use updateView.
-     * @param context The entire property bag available to control via Context Object; It contains values as set up by the customizer mapped to property names defined in the manifest, as well as utility functions.
-     * @param notifyOutputChanged A callback method to alert the framework that the control has new outputs ready to be retrieved asynchronously.
-     * @param state A piece of data that persists in one session for a single user. Can be set at any point in a controls life cycle by calling 'setControlState' in the Mode interface.
-     */
     public init(
         context: ComponentFramework.Context<IInputs>,
         notifyOutputChanged: () => void,
-        state: ComponentFramework.Dictionary,
+        _state: ComponentFramework.Dictionary,
     ): void {
         this.notifyOutputChanged = notifyOutputChanged;
         this.context = context;
@@ -67,34 +162,39 @@ export class ImageSliderPCF implements ComponentFramework.ReactControl<IInputs, 
         const isTestHarness = context.userSettings.userId === '{00000000-0000-0000-0000-000000000000}';
         const dataset = context.parameters.items;
         const datasetChanged = context.updatedProperties.indexOf('dataset') > -1;
+
         if (datasetChanged || isTestHarness) {
-            this.items = dataset.sortedRecordIds.map((id) => {
-                const record = dataset.records[id];
-                return {
-                    id: record.getRecordId(),
-                    imageUrl: resolveImageUrl(record, 'ImageURL'),
-                    name: record.getValue('ImageName') as string,
-                } as ImageSliderItem;
-            });
+            console.group('[ImageSliderPCF] updateView — dataset refresh');
+            console.log('Total records from dataset:', dataset.sortedRecordIds.length);
+
+            this.items = dataset.sortedRecordIds.map((id) => resolveRecord(dataset.records[id]));
+
+            const visible = this.items.filter((r) => !r.isFolder);
+            const skipped = this.items.filter((r) => r.isFolder);
+            console.log('Visible (have URL):', visible.length);
+            console.log(
+                'Skipped (no URL / folders):',
+                skipped.length,
+                skipped.map((r) => r.name),
+            );
+            console.groupEnd();
         }
 
         this.iconColour = context.parameters.iconColour.raw || 'rgb(25,255,255)';
         const allocatedWidth = parseInt(context.mode.allocatedWidth as unknown as string);
 
-        const imageSliderProps: ImageSliderProps = {
-            imageUrls: this.items,
-            width: allocatedWidth,
+        const props: ImageSliderProps = {
+            items: this.items,
+            width: isNaN(allocatedWidth) ? undefined : allocatedWidth,
             iconColour: this.iconColour,
         };
 
-        return React.createElement(ImageSlider, imageSliderProps);
+        return React.createElement(ImageSlider, props);
     }
 
     public getOutputs(): IOutputs {
         return {};
     }
 
-    public destroy(): void {
-        // Add code to cleanup control if necessary
-    }
+    public destroy(): void {}
 }
