@@ -4,7 +4,6 @@ import { mergeStyleSets } from '@fluentui/react/lib/Styling';
 import { ImageSliderItem, ImageSliderProps } from '../utils/interfaces';
 import '../css/image-slider.css';
 
-// defines the default image list if no images are passed in
 const IMAGES = [
     {
         id: 1,
@@ -21,14 +20,20 @@ const IMAGES = [
 export const ImageSlider = React.memo((props: ImageSliderProps) => {
     const { imageUrls = [], width, iconColour } = props;
     const [imageIndex, setImageIndex] = React.useState(0);
-    const [imageList, setImageList] = React.useState<ImageSliderItem[]>(IMAGES);
 
-    //To avoid the control crashing have a placeholder image if no images are passed in
-    const src = imageUrls?.length === 0 ? IMAGES : imageUrls;
-
-    React.useEffect(() => {
-        setImageList(src);
+    // Filter to only items that have a usable URL, then fall back to placeholders
+    const imageList = React.useMemo(() => {
+        const valid = imageUrls.filter((item) => item?.imageUrl);
+        return valid.length > 0 ? valid : IMAGES;
     }, [imageUrls]);
+
+    // Keep imageIndex in bounds when the list changes
+    const safeIndex = Math.min(imageIndex, imageList.length - 1);
+    React.useEffect(() => {
+        if (imageIndex >= imageList.length) {
+            setImageIndex(0);
+        }
+    }, [imageList, imageIndex]);
 
     const classes = mergeStyleSets({
         iconArrow: {
@@ -46,21 +51,18 @@ export const ImageSlider = React.memo((props: ImageSliderProps) => {
     const IconCircleDot = () => <Icon iconName="Location" className={classes.iconDot} />;
 
     function previousImage() {
-        if (imageIndex === 0) {
-            return;
-        }
-        setImageIndex((previousImageIndex) => previousImageIndex - 1);
+        setImageIndex((i) => Math.max(0, i - 1));
     }
 
     function nextImage() {
-        if (imageIndex === imageUrls.length - 1) {
-            return;
-        }
-        setImageIndex((previousImageIndex) => previousImageIndex + 1);
+        setImageIndex((i) => Math.min(imageList.length - 1, i + 1));
     }
 
     function downloadImage() {
-        window.open(imageList[imageIndex].imageUrl, '_blank');
+        const url = imageList[safeIndex]?.imageUrl;
+        if (url) {
+            window.open(url, '_blank');
+        }
     }
 
     const rootStyle = React.useMemo(() => {
@@ -76,28 +78,28 @@ export const ImageSlider = React.memo((props: ImageSliderProps) => {
         <div style={rootStyle}>
             <div className="img-slider-container">
                 <div className="img-slider-image-div">
-                    {imageList.map((url) => {
+                    {imageList.map((item) => {
                         return (
                             <img
-                                key={url.id}
-                                src={url.imageUrl}
-                                aria-label={url.name ? url.name : ''}
+                                key={item.id}
+                                src={item.imageUrl}
+                                aria-label={item.name ?? ''}
                                 className="img-slider-img"
-                                style={{ translate: `${-100 * imageIndex}%` }}
+                                style={{ translate: `${-100 * safeIndex}%` }}
                                 onClick={downloadImage}
                                 loading="lazy"
                             />
                         );
                     })}
                 </div>
-                {imageList[imageIndex].name}
+                {imageList[safeIndex]?.name ?? ''}
 
-                {imageIndex > 0 && (
+                {safeIndex > 0 && (
                     <button onClick={previousImage} className="img-slider-btn" style={{ left: '0' }}>
                         <IconLeft />
                     </button>
                 )}
-                {imageIndex < imageList.length - 1 && (
+                {safeIndex < imageList.length - 1 && (
                     <button onClick={nextImage} className="img-slider-btn" style={{ right: '0' }}>
                         <IconRight />
                     </button>
@@ -113,7 +115,7 @@ export const ImageSlider = React.memo((props: ImageSliderProps) => {
                                 onClick={() => setImageIndex(index)}
                             >
                                 {' '}
-                                {imageIndex === index ? <IconCircleDot /> : <IconCircle />}
+                                {safeIndex === index ? <IconCircleDot /> : <IconCircle />}
                             </button>
                         );
                     })}

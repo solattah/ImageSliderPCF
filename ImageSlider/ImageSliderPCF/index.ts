@@ -10,6 +10,9 @@ function resolveImageUrl(
 ): string {
     const raw = record.getValue(columnName);
 
+    // Log once so devtools shows exactly what SharePoint returns — remove after confirming the shape
+    console.log(`[ImageSliderPCF] getValue('${columnName}'):`, raw, '| typeof:', typeof raw);
+
     if (typeof raw === 'string' && raw.length > 0) {
         return raw;
     }
@@ -26,7 +29,9 @@ function resolveImageUrl(
     }
 
     // Fallback: getFormattedValue sometimes returns the URL string for image columns
-    return record.getFormattedValue(columnName) ?? '';
+    const formatted = record.getFormattedValue(columnName);
+    console.log(`[ImageSliderPCF] getFormattedValue('${columnName}'):`, formatted);
+    return formatted ?? '';
 }
 
 export class ImageSliderPCF implements ComponentFramework.ReactControl<IInputs, IOutputs> {
