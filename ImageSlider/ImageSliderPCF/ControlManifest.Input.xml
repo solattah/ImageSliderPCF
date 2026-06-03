@@ -1,75 +1,65 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <manifest>
-  <control namespace="SampleNameSpace" constructor="ImageSliderPCF" version="1.1.0"
+  <control namespace="SampleNameSpace" constructor="ImageSliderPCF" version="1.2.0"
     display-name-key="ImageSliderPCF"
-    description-key="SharePoint Document Library Image Slider — maps Thumbnail.Large / Medium / Small URL fields"
+    description-key="SharePoint Document Library Image Slider. Set Items to your document library. The control auto-detects the Thumbnail column."
     control-type="virtual">
 
     <external-service-usage enabled="false" />
 
-    <!-- Navigation icon colour (optional) -->
-    <property name="iconColour" display-name-key="Icon Colour"
-      description-key="Colour for navigation arrows and dots"
-      of-type="SingleLine.Text" usage="bound" required="false" />
+    <!--
+      ════════════════════════════════════════════════════════════════
+      CANVAS APPS ARCHITECTURE NOTE
+      ════════════════════════════════════════════════════════════════
+      Canvas Apps does NOT honour property-set field mappings inside
+      a data-set the same way Model-Driven Apps does. Canvas Apps
+      passes ALL data source columns to the PCF under auto-generated
+      aliases and ignores property-set definitions for the field panel.
+
+      For that reason this manifest intentionally has NO property-set
+      nodes. The PCF discovers the thumbnail and name columns
+      automatically by inspecting every column at runtime.
+
+      App maker setup — all you need:
+        Items  = 'Apprentice Journey'     (your SharePoint library)
+
+      Optional overrides (type the internal column name if
+      auto-detection picks the wrong column):
+        thumbnailColumnOverride  e.g.  "Thumbnail"
+        nameColumnOverride       e.g.  "Name"
+      ════════════════════════════════════════════════════════════════
+    -->
+
+    <!-- Navigation icon colour -->
+    <property name="iconColour"
+      display-name-key="Icon Colour"
+      description-key="Hex or rgb colour for navigation arrows and dots. Default: rgb(25,255,255)"
+      of-type="SingleLine.Text" usage="input" required="false" />
 
     <!--
-      ═══════════════════════════════════════════════════════════════════════
-      DATASET — SharePoint Document Library
-      ═══════════════════════════════════════════════════════════════════════
-
-      RECOMMENDED Canvas App Items formula:
-      ──────────────────────────────────────────────────────────────────────
-      AddColumns(
-          'Apprentice Journey',
-          "ThumbLarge",  'Thumbnail ({Thumbnail})'.Large,
-          "ThumbMedium", 'Thumbnail ({Thumbnail})'.Medium,
-          "ThumbSmall",  'Thumbnail ({Thumbnail})'.Small
-      )
-
-      Then in the PCF data-mapping panel map:
-        ThumbnailLarge  → ThumbLarge
-        ThumbnailMedium → ThumbMedium
-        ThumbnailSmall  → ThumbSmall
-        ImageName       → Name  (or your title column)
-
-      URL resolution priority at runtime:
-        ThumbnailLarge → ThumbnailMedium → ThumbnailSmall → ImageURL (legacy)
-      Records with no URL (folders, non-image files) are skipped automatically.
-      ═══════════════════════════════════════════════════════════════════════
+      Optional: type the exact internal column name that holds the
+      SharePoint thumbnail object if the PCF auto-detection fails.
+      Leave blank to use auto-detection.
     -->
-    <data-set name="items" display-name-key="Items">
+    <property name="thumbnailColumnOverride"
+      display-name-key="Thumbnail Column (override)"
+      description-key="Internal name of the thumbnail column. Leave blank for auto-detect."
+      of-type="SingleLine.Text" usage="input" required="false" />
 
-      <!-- Primary: SharePoint Thumbnail.Large URL (map via AddColumns) -->
-      <property-set name="ThumbnailLarge"
-        display-name-key="Thumbnail Large URL"
-        description-key="Map to Thumbnail ({Thumbnail}).Large from your SharePoint library"
-        of-type="SingleLine.Text" usage="bound" required="false" />
+    <!--
+      Optional: internal name of the column to use as the slide caption.
+      Leave blank to auto-detect (falls back to the primary text column).
+    -->
+    <property name="nameColumnOverride"
+      display-name-key="Name Column (override)"
+      description-key="Internal name of the caption column. Leave blank for auto-detect."
+      of-type="SingleLine.Text" usage="input" required="false" />
 
-      <!-- Fallback 1: SharePoint Thumbnail.Medium URL -->
-      <property-set name="ThumbnailMedium"
-        display-name-key="Thumbnail Medium URL"
-        description-key="Map to Thumbnail ({Thumbnail}).Medium — used when Large is blank"
-        of-type="SingleLine.Text" usage="bound" required="false" />
-
-      <!-- Fallback 2: SharePoint Thumbnail.Small URL -->
-      <property-set name="ThumbnailSmall"
-        display-name-key="Thumbnail Small URL"
-        description-key="Map to Thumbnail ({Thumbnail}).Small — used when Large and Medium are blank"
-        of-type="SingleLine.Text" usage="bound" required="false" />
-
-      <!-- Legacy backward compatibility: plain-text URL field -->
-      <property-set name="ImageURL"
-        display-name-key="Image URL (Legacy)"
-        description-key="Legacy plain-text URL field — used as final fallback when no Thumbnail fields are mapped"
-        of-type="SingleLine.Text" usage="bound" required="false" />
-
-      <!-- Display name shown under each slide -->
-      <property-set name="ImageName"
-        display-name-key="Image Name"
-        description-key="File name or title displayed below the current slide"
-        of-type="SingleLine.Text" usage="bound" required="false" />
-
-    </data-set>
+    <!--
+      The dataset. No property-sets — Canvas Apps passes all columns
+      automatically and the PCF inspects them at runtime.
+    -->
+    <data-set name="items" display-name-key="Items" />
 
     <resources>
       <code path="index.ts" order="1" />
